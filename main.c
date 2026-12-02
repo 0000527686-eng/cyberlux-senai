@@ -15,6 +15,7 @@ typedef struct {
 typedef struct {
     float battery;   /* 0.0 .. 100.0 */
     bool  fault;     /* true = falha tecnica */
+    bool  depleted;  /* hysteresis: true until battery >= 15% */
     float intensity; /* 0.0 .. 1.0 */
     float watts;
 } TowerState;
@@ -66,10 +67,10 @@ int main(void) {
     float anim_time      = 0.0f;
 
     TowerState towers[4] = {
-        { 94.0f, false, 1.0f, 45.0f },
-        { 88.0f, false, 1.0f, 45.0f },
-        { 76.0f, false, 1.0f, 45.0f },
-        { 91.0f, false, 1.0f, 45.0f }
+        { 94.0f, false, false, 1.0f, 45.0f },
+        { 88.0f, false, false, 1.0f, 45.0f },
+        { 76.0f, false, false, 1.0f, 45.0f },
+        { 91.0f, false, false, 1.0f, 45.0f }
     };
     int fault_target = 1; /* T2 by default when fault is triggered */
 
@@ -193,7 +194,13 @@ int main(void) {
                 float dy = ty - ly;
                 float dist = sqrtf(dx * dx + dy * dy);
 
-                if (towers[i].fault || towers[i].battery <= 1.0f) {
+                if (towers[i].battery <= 1.0f) {
+                    towers[i].depleted = true;
+                } else if (towers[i].battery >= 15.0f) {
+                    towers[i].depleted = false;
+                }
+
+                if (towers[i].fault || towers[i].depleted) {
                     towers[i].intensity = 0.0f;
                     towers[i].watts = 0.0f;
                     fault_count++;
@@ -211,7 +218,7 @@ int main(void) {
                 /* Realistic battery drain/charge */
                 if (!pausado) {
                     float drain = towers[i].watts * 0.00045f;
-                    float charge = energia_solar ? 0.018f : 0.0f;
+                    float charge = energia_solar ? 0.032f : 0.0f;
                     towers[i].battery += charge - drain;
                     if (towers[i].battery > 100.0f) towers[i].battery = 100.0f;
                     if (towers[i].battery < 0.0f) towers[i].battery = 0.0f;
