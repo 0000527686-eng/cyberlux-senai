@@ -12,6 +12,13 @@ typedef struct {
     float x, y;
 } Vec2;
 
+typedef struct {
+    float battery;   /* 0.0 .. 100.0 */
+    bool  fault;     /* true = falha tecnica */
+    float intensity; /* 0.0 .. 1.0 */
+    float watts;
+} TowerState;
+
 static float lerpf(float a, float b, float t) {
     return a + (b - a) * t;
 }
@@ -57,6 +64,14 @@ int main(void) {
     bool pausado         = false;
     float truck_t        = 0.0f;
     float anim_time      = 0.0f;
+
+    TowerState towers[4] = {
+        { 94.0f, false, 1.0f, 45.0f },
+        { 88.0f, false, 1.0f, 45.0f },
+        { 76.0f, false, 1.0f, 45.0f },
+        { 91.0f, false, 1.0f, 45.0f }
+    };
+    int fault_target = 1; /* T2 by default when fault is triggered */
 
     /* Smoothly interpolated telemetry */
     float disp_watts = 110.0f;
@@ -125,7 +140,7 @@ int main(void) {
                           0.48f, red_acc);
 
             /* Map Viewport */
-            GuiRect vp = { map_card.x + 18.0f, map_card.y + 76.0f, map_card.w - 36.0f, map_card.h - 96.0f };
+            GuiRect vp = { map_card.x + 18.0f, map_card.y + 74.0f, map_card.w - 36.0f, map_card.h - 210.0f };
             gui_draw_rounded_rect(ctx, vp, 10.0f, gui_rgba(11, 13, 17, 255));
             gui_draw_rounded_rect_outline(ctx, vp, 10.0f, 1.0f, gui_rgba(32, 36, 46, 255));
 
@@ -167,6 +182,7 @@ int main(void) {
             /* Mobile Light Towers */
             float total_watts = 0.0f;
             int active_towers = 0;
+            int fault_count = 0;
             float pulse = 0.92f + 0.08f * sinf(anim_time * 3.5f);
 
             for (int i = 0; i < 4; i++) {
@@ -177,26 +193,54 @@ int main(void) {
                 float dy = ty - ly;
                 float dist = sqrtf(dx * dx + dy * dy);
 
-                float intensity = 1.0f;
-                if (sensor_presenca) {
-                    intensity = (dist < 135.0f) ? 1.0f : 0.25f;
+                if (towers[i].fault || towers[i].battery <= 1.0f) {
+                    towers[i].intensity = 0.0f;
+                    towers[i].watts = 0.0f;
+                    fault_count++;
+                } else {
+                    float target_int = 1.0f;
+                    if (sensor_presenca) {
+                        target_int = (dist < 135.0f) ? 1.0f : 0.25f;
+                    }
+                    towers[i].intensity = target_int;
+                    towers[i].watts = 45.0f * target_int * (modo_serracao ? 1.25f : 1.0f);
+                    if (target_int > 0.5f) active_towers++;
+                    total_watts += towers[i].watts;
                 }
-                if (intensity > 0.5f) active_towers++;
-                total_watts += 45.0f * intensity * (modo_serracao ? 1.25f : 1.0f);
 
-                float glow_r = (modo_serracao ? 105.0f : 128.0f) * pulse;
-                GuiColor c_in = modo_serracao
-                    ? gui_rgba(255, 190, 70, (uint8_t)(175.0f * intensity))
-                    : gui_rgba(255, 240, 210, (uint8_t)(155.0f * intensity));
-                GuiColor c_out = gui_rgba(255, 200, 120, 0);
-                gui_draw_circle_glow(ctx, lx, ly + 22.0f, glow_r, c_in, c_out);
-
-                /* Tower glow & marker */
-                if (intensity > 0.5f) {
-                    gui_draw_circle_glow(ctx, lx, ly, 18.0f, gui_rgba(225, 28, 28, 120), gui_rgba(0, 0, 0, 0));
+                /* Realistic battery drain/charge */
+                if (!pausado) {
+                    float drain = towers[i].watts * 0.00045f;
+                    float charge = energia_solar ? 0.018f : 0.0f;
+                    towers[i].battery += charge - drain;
+                    if (towers[i].battery > 100.0f) towers[i].battery = 100.0f;
+                    if (towers[i].battery < 0.0f) towers[i].battery = 0.0f;
                 }
-                gui_draw_rounded_rect(ctx, (GuiRect){ lx - 7.0f, ly - 7.0f, 14.0f, 14.0f }, 4.0f,
-                                      intensity > 0.5f ? red_acc : gui_rgba(110, 118, 135, 255));
+
+                if (towers[i].fault) {
+                    /* Blinking fault warning on map */
+                    if (sinf(anim_time * 8.0f) > 0.0f) {
+                        gui_draw_circle_glow(ctx, lx, ly, 26.0f, gui_rgba(255, 30, 30, 170), gui_rgba(0, 0, 0, 0));
+                    }
+                    gui_draw_rounded_rect(ctx, (GuiRect){ lx - 8.0f, ly - 8.0f, 16.0f, 16.0f }, 4.0f, red_acc);
+                } else {
+                    float glow_r = (modo_serracao ? 105.0f : 128.0f) * pulse;
+                    GuiColor c_in = modo_serracao
+                        ? gui_rgba(255, 190, 70, (uint8_t)(175.0f * towers[i].intensity))
+                        : gui_rgba(255, 240, 210, (uint8_t)(155.0f * towers[i].intensity));
+                    GuiColor c_out = gui_rgba(255, 200, 120, 0);
+                    gui_draw_circle_glow(ctx, lx, ly + 22.0f, glow_r, c_in, c_out);
+
+                    if (towers[i].intensity > 0.5f) {
+                        gui_draw_circle_glow(ctx, lx, ly, 18.0f, gui_rgba(225, 28, 28, 120), gui_rgba(0, 0, 0, 0));
+                    }
+                    gui_draw_rounded_rect(ctx, (GuiRect){ lx - 7.0f, ly - 7.0f, 14.0f, 14.0f }, 4.0f,
+                                          towers[i].intensity > 0.5f ? red_acc : gui_rgba(110, 118, 135, 255));
+                }
+
+                char t_lbl[8];
+                snprintf(t_lbl, sizeof(t_lbl), "T%d", i + 1);
+                gui_draw_text(ctx, lx - 9.0f, ly - 24.0f, t_lbl, 0.42f, txt_white);
             }
 
             /* Mine Truck + Headlight Glow */
@@ -207,6 +251,35 @@ int main(void) {
             gui_draw_text(ctx, vp.x + 14.0f, vp.y + vp.h - 26.0f,
                           "Legenda:  [Vermelho] Torre Movel   |   [Amarelo] Veiculo de Mineracao",
                           0.44f, txt_gray);
+
+            /* Bottom Strip: Per-Tower Battery & Health Diagnostics */
+            float diag_y = vp.y + vp.h + 12.0f;
+            float diag_w = (vp.w - 30.0f) / 4.0f;
+            float diag_h = 104.0f;
+            for (int i = 0; i < 4; i++) {
+                GuiRect tc = { vp.x + (diag_w + 10.0f) * (float)i, diag_y, diag_w, diag_h };
+                gui_draw_rounded_rect(ctx, tc, 8.0f, panel_bg);
+                gui_draw_rounded_rect_outline(ctx, tc, 8.0f, 1.0f,
+                                              towers[i].fault ? red_acc : border_c);
+
+                char t_hdr[32];
+                const char* st = towers[i].fault ? "FALHA!" :
+                                 (towers[i].intensity > 0.5f ? "100% MAX" : "25% ECO");
+                GuiColor st_col = towers[i].fault ? red_acc :
+                                  (towers[i].intensity > 0.5f ? amber_c : green_ok);
+
+                snprintf(t_hdr, sizeof(t_hdr), "Torre %d", i + 1);
+                gui_draw_text(ctx, tc.x + 10.0f, tc.y + 10.0f, t_hdr, 0.48f, txt_white);
+                gui_draw_text(ctx, tc.x + tc.w - 68.0f, tc.y + 10.0f, st, 0.42f, st_col);
+
+                char bat_txt[32];
+                snprintf(bat_txt, sizeof(bat_txt), "Bat: %.0f%% | %.0fW", towers[i].battery, towers[i].watts);
+                gui_draw_text(ctx, tc.x + 10.0f, tc.y + 38.0f, bat_txt, 0.44f, txt_gray);
+
+                GuiColor bat_col = (towers[i].battery < 25.0f || towers[i].fault) ? red_acc : green_ok;
+                draw_progress_bar(ctx, tc.x + 10.0f, tc.y + 68.0f, tc.w - 20.0f, 8.0f,
+                                  towers[i].battery / 100.0f, bat_col, bg_dark);
+            }
 
             /* Right: Controls & Live Telemetry */
             GuiRect side = { (float)w - 336.0f, 82.0f, 312.0f, (float)h - 106.0f };
@@ -239,11 +312,22 @@ int main(void) {
                            (GuiRect){ sx, sy + 220.0f, bw, 36.0f })) {
                 pausado = !pausado;
             }
+            if (gui_button(ctx, "b_falha", fault_count > 0 ? "Reparar Torre(s)" : "Simular Falha (T2)",
+                           (GuiRect){ sx, sy + 264.0f, bw, 36.0f })) {
+                if (fault_count > 0) {
+                    for (int i = 0; i < 4; i++) towers[i].fault = false;
+                } else {
+                    towers[fault_target].fault = true;
+                    fault_target = (fault_target + 1) % 4;
+                }
+            }
 
             /* Smooth Telemetry */
             float target_econ = (1.0f - (total_watts / 225.0f)) * 100.0f;
             if (target_econ < 0.0f) target_econ = 0.0f;
-            float target_vis = modo_serracao ? 94.0f : 99.0f;
+            float target_vis = modo_serracao ? 75.0f : 99.0f;
+            if (fault_count > 0) target_vis -= 18.0f * (float)fault_count;
+            if (target_vis < 15.0f) target_vis = 15.0f;
 
             disp_watts = lerpf(disp_watts, total_watts, 0.12f);
             disp_econ  = lerpf(disp_econ, target_econ, 0.12f);
@@ -251,7 +335,7 @@ int main(void) {
 
             int autonomia_h = energia_solar ? (sensor_presenca ? 36 : 22) : 10;
 
-            GuiRect tel = { sx, sy + 272.0f, bw, side.h - 292.0f };
+            GuiRect tel = { sx, sy + 312.0f, bw, side.h - 332.0f };
             gui_draw_rounded_rect(ctx, tel, 10.0f, panel_bg);
             gui_draw_rounded_rect_outline(ctx, tel, 10.0f, 1.0f, border_c);
 
