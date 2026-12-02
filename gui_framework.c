@@ -363,12 +363,12 @@ unsigned int gui_create_texture_rgba(const uint8_t* rgba, int w, int h) {
     return (unsigned int)tex;
 }
 
-void gui_draw_image(GuiContext* ctx, unsigned int tex_id, GuiRect r) {
+void gui_draw_image_alpha(GuiContext* ctx, unsigned int tex_id, GuiRect r, float alpha) {
     (void)ctx;
     if (!tex_id) return;
     glEnable(GL_TEXTURE_2D);
     glBindTexture(GL_TEXTURE_2D, (GLuint)tex_id);
-    glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+    glColor4f(1.0f, 1.0f, 1.0f, alpha);
     glBegin(GL_QUADS);
     glTexCoord2f(0.0f, 0.0f); glVertex2f(r.x,       r.y);
     glTexCoord2f(1.0f, 0.0f); glVertex2f(r.x + r.w, r.y);
@@ -376,6 +376,10 @@ void gui_draw_image(GuiContext* ctx, unsigned int tex_id, GuiRect r) {
     glTexCoord2f(0.0f, 1.0f); glVertex2f(r.x,       r.y + r.h);
     glEnd();
     glDisable(GL_TEXTURE_2D);
+}
+
+void gui_draw_image(GuiContext* ctx, unsigned int tex_id, GuiRect r) {
+    gui_draw_image_alpha(ctx, tex_id, r, 1.0f);
 }
 
 static bool point_in_rect(float px, float py, GuiRect r) {

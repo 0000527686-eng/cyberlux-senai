@@ -12,9 +12,16 @@ typedef struct {
     float x, y;
 } Vec2;
 
+static float lerpf(float a, float b, float t) {
+    return a + (b - a) * t;
+}
+
 static void draw_bullet(GuiContext* ctx, float x, float y, const char* text, GuiColor dot_col, GuiColor txt_col) {
+    gui_draw_circle_glow(ctx, x + 4.0f, y + 10.0f, 10.0f,
+                         gui_rgba((uint8_t)(dot_col.r * 255), (uint8_t)(dot_col.g * 255), (uint8_t)(dot_col.b * 255), 80),
+                         gui_rgba(0, 0, 0, 0));
     gui_draw_rounded_rect(ctx, (GuiRect){ x, y + 6.0f, 8.0f, 8.0f }, 4.0f, dot_col);
-    gui_draw_text(ctx, x + 16.0f, y, text, 0.50f, txt_col);
+    gui_draw_text(ctx, x + 18.0f, y, text, 0.50f, txt_col);
 }
 
 static void draw_progress_bar(GuiContext* ctx, float x, float y, float w, float h,
@@ -28,7 +35,7 @@ static void draw_progress_bar(GuiContext* ctx, float x, float y, float w, float 
 }
 
 int main(void) {
-    GuiContext* ctx = gui_create(1080, 680, "CYBERLUX - Sistema Inteligente de Iluminacao para Minas");
+    GuiContext* ctx = gui_create(1100, 700, "CYBERLUX - Sistema Inteligente de Iluminacao para Minas");
     if (!ctx) {
         printf("Failed to create GUI window.\n");
         return 1;
@@ -49,13 +56,22 @@ int main(void) {
     bool tracado_alt     = false;
     bool pausado         = false;
     float truck_t        = 0.0f;
+    float anim_time      = 0.0f;
 
-    GuiColor bg_dark   = gui_rgba(10, 11, 14, 255);
-    GuiColor bar_dark  = gui_rgba(16, 18, 24, 255);
-    GuiColor card_dark = gui_rgba(18, 20, 26, 255);
-    GuiColor panel_bg  = gui_rgba(24, 27, 35, 255);
-    GuiColor border_c  = gui_rgba(42, 46, 58, 255);
-    GuiColor red_acc   = gui_rgba(220, 28, 28, 255);
+    /* Smoothly interpolated telemetry */
+    float disp_watts = 110.0f;
+    float disp_econ  = 50.0f;
+    float disp_vis   = 99.0f;
+
+    /* Welcome overlay timer (0..1.8s hold, 1.8..2.8s fade out) */
+    float welcome_timer = 0.0f;
+
+    GuiColor bg_dark   = gui_rgba(8, 9, 12, 255);
+    GuiColor bar_dark  = gui_rgba(14, 16, 22, 255);
+    GuiColor card_dark = gui_rgba(17, 19, 25, 255);
+    GuiColor panel_bg  = gui_rgba(23, 26, 34, 255);
+    GuiColor border_c  = gui_rgba(44, 49, 62, 255);
+    GuiColor red_acc   = gui_rgba(225, 28, 28, 255);
     GuiColor green_ok  = gui_rgba(72, 210, 125, 255);
     GuiColor amber_c   = gui_rgba(245, 175, 45, 255);
     GuiColor txt_white = gui_rgba(244, 246, 250, 255);
@@ -65,46 +81,54 @@ int main(void) {
         int w = gui_width(ctx);
         int h = gui_height(ctx);
 
+        anim_time += 0.016f;
+        welcome_timer += 0.016f;
         if (!pausado) {
-            truck_t += 0.0022f;
+            truck_t += 0.0020f;
             if (truck_t > 1.0f) truck_t = 0.0f;
         }
 
         gui_begin_frame(ctx, bg_dark);
 
+        /* Subtle ambient red glow in top-left & bottom-right */
+        gui_draw_circle_glow(ctx, 120.0f, 40.0f, 260.0f,
+                             gui_rgba(220, 24, 24, 24), gui_rgba(0, 0, 0, 0));
+        gui_draw_circle_glow(ctx, (float)w - 140.0f, (float)h - 80.0f, 300.0f,
+                             gui_rgba(220, 24, 24, 18), gui_rgba(0, 0, 0, 0));
+
         /* Top Bar */
-        gui_draw_rect(ctx, (GuiRect){ 0, 0, (float)w, 60.0f }, bar_dark);
-        gui_draw_rect(ctx, (GuiRect){ 0, 59.0f, (float)w, 2.0f }, red_acc);
+        gui_draw_rect(ctx, (GuiRect){ 0, 0, (float)w, 64.0f }, bar_dark);
+        gui_draw_rect(ctx, (GuiRect){ 0, 62.0f, (float)w, 2.0f }, red_acc);
 
-        gui_draw_image(ctx, logo_tex, (GuiRect){ 14.0f, 8.0f, 44.0f, 44.0f });
-        gui_draw_text(ctx, 68.0f, 15.0f, "CYBERLUX", 0.72f, txt_white);
-        gui_draw_text(ctx, 202.0f, 22.0f, "Inovacao em Cada Luz", 0.46f, red_acc);
+        gui_draw_image(ctx, logo_tex, (GuiRect){ 16.0f, 10.0f, 44.0f, 44.0f });
+        gui_draw_text(ctx, 70.0f, 16.0f, "CYBERLUX", 0.74f, txt_white);
+        gui_draw_text(ctx, 208.0f, 24.0f, "Inovacao em Cada Luz", 0.46f, red_acc);
 
-        if (gui_menu_button(ctx, "t_painel", "Painel & Mapa", (GuiRect){ (float)w - 310.0f, 13.0f, 140.0f, 34.0f }, active_tab == TAB_PAINEL)) {
+        if (gui_menu_button(ctx, "t_painel", "Painel & Mapa", (GuiRect){ (float)w - 316.0f, 15.0f, 142.0f, 34.0f }, active_tab == TAB_PAINEL)) {
             active_tab = TAB_PAINEL;
         }
-        if (gui_menu_button(ctx, "t_espec", "Especificacoes", (GuiRect){ (float)w - 160.0f, 13.0f, 140.0f, 34.0f }, active_tab == TAB_ESPECIFICACOES)) {
+        if (gui_menu_button(ctx, "t_espec", "Especificacoes", (GuiRect){ (float)w - 162.0f, 15.0f, 142.0f, 34.0f }, active_tab == TAB_ESPECIFICACOES)) {
             active_tab = TAB_ESPECIFICACOES;
         }
 
         if (active_tab == TAB_PAINEL) {
             /* Left: Interactive Mine Road Simulation Map */
-            GuiRect map_card = { 24.0f, 78.0f, (float)w - 370.0f, (float)h - 102.0f };
-            gui_draw_rounded_rect(ctx, map_card, 12.0f, card_dark);
-            gui_draw_rounded_rect_outline(ctx, map_card, 12.0f, 1.5f, border_c);
+            GuiRect map_card = { 24.0f, 82.0f, (float)w - 378.0f, (float)h - 106.0f };
+            gui_draw_rounded_rect(ctx, map_card, 14.0f, card_dark);
+            gui_draw_rounded_rect_outline(ctx, map_card, 14.0f, 1.5f, border_c);
 
-            gui_draw_text(ctx, map_card.x + 20.0f, map_card.y + 16.0f,
+            gui_draw_text(ctx, map_card.x + 22.0f, map_card.y + 18.0f,
                           "Simulacao da Via de Mineracao (Tempo Real)", 0.64f, txt_white);
-            gui_draw_text(ctx, map_card.x + 20.0f, map_card.y + 44.0f,
+            gui_draw_text(ctx, map_card.x + 22.0f, map_card.y + 46.0f,
                           tracado_alt ? "Tracado B (Rota Alterada - Torres Moveis Reposicionadas)"
                                       : "Tracado A (Rota Principal - Operacao Autonoma)",
                           0.48f, red_acc);
 
             /* Map Viewport */
-            GuiRect vp = { map_card.x + 18.0f, map_card.y + 74.0f, map_card.w - 36.0f, map_card.h - 94.0f };
-            gui_draw_rounded_rect(ctx, vp, 10.0f, gui_rgba(12, 14, 18, 255));
+            GuiRect vp = { map_card.x + 18.0f, map_card.y + 76.0f, map_card.w - 36.0f, map_card.h - 96.0f };
+            gui_draw_rounded_rect(ctx, vp, 10.0f, gui_rgba(11, 13, 17, 255));
+            gui_draw_rounded_rect_outline(ctx, vp, 10.0f, 1.0f, gui_rgba(32, 36, 46, 255));
 
-            /* Road waypoints (normalized inside vp) */
             Vec2 pts_a[5] = {
                 { vp.x + vp.w * 0.06f, vp.y + vp.h * 0.78f },
                 { vp.x + vp.w * 0.28f, vp.y + vp.h * 0.65f },
@@ -123,8 +147,8 @@ int main(void) {
 
             /* Draw Mine Road */
             for (int i = 0; i < 4; i++) {
-                gui_draw_line(ctx, road[i].x, road[i].y, road[i + 1].x, road[i + 1].y, 34.0f, gui_rgba(36, 39, 48, 255));
-                gui_draw_line(ctx, road[i].x, road[i].y, road[i + 1].x, road[i + 1].y, 2.0f, gui_rgba(90, 96, 112, 255));
+                gui_draw_line(ctx, road[i].x, road[i].y, road[i + 1].x, road[i + 1].y, 36.0f, gui_rgba(34, 37, 46, 255));
+                gui_draw_line(ctx, road[i].x, road[i].y, road[i + 1].x, road[i + 1].y, 2.0f, gui_rgba(88, 95, 112, 255));
             }
 
             /* Compute Truck Position along road */
@@ -137,12 +161,14 @@ int main(void) {
 
             /* Fog overlay if Modo Serracao is active */
             if (modo_serracao) {
-                gui_draw_rounded_rect(ctx, vp, 10.0f, gui_rgba(160, 175, 195, 55));
+                gui_draw_rounded_rect(ctx, vp, 10.0f, gui_rgba(165, 180, 200, 58));
             }
 
-            /* Mobile Light Towers (4 towers positioned beside the road) */
+            /* Mobile Light Towers */
             float total_watts = 0.0f;
             int active_towers = 0;
+            float pulse = 0.92f + 0.08f * sinf(anim_time * 3.5f);
+
             for (int i = 0; i < 4; i++) {
                 float lx = (road[i].x + road[i + 1].x) * 0.5f;
                 float ly = (road[i].y + road[i + 1].y) * 0.5f - 28.0f;
@@ -153,37 +179,39 @@ int main(void) {
 
                 float intensity = 1.0f;
                 if (sensor_presenca) {
-                    intensity = (dist < 130.0f) ? 1.0f : 0.25f;
+                    intensity = (dist < 135.0f) ? 1.0f : 0.25f;
                 }
                 if (intensity > 0.5f) active_towers++;
                 total_watts += 45.0f * intensity * (modo_serracao ? 1.25f : 1.0f);
 
-                /* Radial Light Beam */
-                float glow_r = modo_serracao ? 95.0f : 120.0f;
+                float glow_r = (modo_serracao ? 105.0f : 128.0f) * pulse;
                 GuiColor c_in = modo_serracao
-                    ? gui_rgba(255, 190, 70, (uint8_t)(165.0f * intensity))
-                    : gui_rgba(255, 240, 210, (uint8_t)(150.0f * intensity));
+                    ? gui_rgba(255, 190, 70, (uint8_t)(175.0f * intensity))
+                    : gui_rgba(255, 240, 210, (uint8_t)(155.0f * intensity));
                 GuiColor c_out = gui_rgba(255, 200, 120, 0);
                 gui_draw_circle_glow(ctx, lx, ly + 22.0f, glow_r, c_in, c_out);
 
-                /* Tower Marker */
+                /* Tower glow & marker */
+                if (intensity > 0.5f) {
+                    gui_draw_circle_glow(ctx, lx, ly, 18.0f, gui_rgba(225, 28, 28, 120), gui_rgba(0, 0, 0, 0));
+                }
                 gui_draw_rounded_rect(ctx, (GuiRect){ lx - 7.0f, ly - 7.0f, 14.0f, 14.0f }, 4.0f,
                                       intensity > 0.5f ? red_acc : gui_rgba(110, 118, 135, 255));
             }
 
-            /* Draw Mine Truck */
+            /* Mine Truck + Headlight Glow */
+            gui_draw_circle_glow(ctx, tx + 14.0f, ty, 38.0f, gui_rgba(255, 230, 150, 110), gui_rgba(0, 0, 0, 0));
             gui_draw_rounded_rect(ctx, (GuiRect){ tx - 14.0f, ty - 9.0f, 28.0f, 18.0f }, 4.0f, amber_c);
             gui_draw_rounded_rect(ctx, (GuiRect){ tx + 6.0f, ty - 7.0f, 6.0f, 14.0f }, 2.0f, txt_white);
 
-            /* Legend inside map */
             gui_draw_text(ctx, vp.x + 14.0f, vp.y + vp.h - 26.0f,
-                          "Legenda:  [Quadrado Vermelho] Torre Movel   |   [Amarelo] Veiculo de Mineracao",
+                          "Legenda:  [Vermelho] Torre Movel   |   [Amarelo] Veiculo de Mineracao",
                           0.44f, txt_gray);
 
             /* Right: Controls & Live Telemetry */
-            GuiRect side = { (float)w - 330.0f, 78.0f, 306.0f, (float)h - 102.0f };
-            gui_draw_rounded_rect(ctx, side, 12.0f, card_dark);
-            gui_draw_rounded_rect_outline(ctx, side, 12.0f, 1.5f, border_c);
+            GuiRect side = { (float)w - 336.0f, 82.0f, 312.0f, (float)h - 106.0f };
+            gui_draw_rounded_rect(ctx, side, 14.0f, card_dark);
+            gui_draw_rounded_rect_outline(ctx, side, 14.0f, 1.5f, border_c);
 
             float sx = side.x + 18.0f;
             float sy = side.y + 18.0f;
@@ -212,33 +240,38 @@ int main(void) {
                 pausado = !pausado;
             }
 
-            /* Telemetry Box */
+            /* Smooth Telemetry */
+            float target_econ = (1.0f - (total_watts / 225.0f)) * 100.0f;
+            if (target_econ < 0.0f) target_econ = 0.0f;
+            float target_vis = modo_serracao ? 94.0f : 99.0f;
+
+            disp_watts = lerpf(disp_watts, total_watts, 0.12f);
+            disp_econ  = lerpf(disp_econ, target_econ, 0.12f);
+            disp_vis   = lerpf(disp_vis, target_vis, 0.12f);
+
+            int autonomia_h = energia_solar ? (sensor_presenca ? 36 : 22) : 10;
+
             GuiRect tel = { sx, sy + 272.0f, bw, side.h - 292.0f };
             gui_draw_rounded_rect(ctx, tel, 10.0f, panel_bg);
             gui_draw_rounded_rect_outline(ctx, tel, 10.0f, 1.0f, border_c);
 
-            float economia = (1.0f - (total_watts / 225.0f)) * 100.0f;
-            if (economia < 0.0f) economia = 0.0f;
-            int autonomia_h = energia_solar ? (sensor_presenca ? 36 : 22) : 10;
-            int vis_pct = modo_serracao ? 94 : 99;
-
             char buf[96];
             gui_draw_text(ctx, tel.x + 14.0f, tel.y + 14.0f, "Telemetria em Tempo Real", 0.56f, red_acc);
 
-            snprintf(buf, sizeof(buf), "Consumo Atual: %.0f W", total_watts);
+            snprintf(buf, sizeof(buf), "Consumo Atual: %.0f W", disp_watts);
             gui_draw_text(ctx, tel.x + 14.0f, tel.y + 46.0f, buf, 0.50f, txt_white);
             draw_progress_bar(ctx, tel.x + 14.0f, tel.y + 70.0f, tel.w - 28.0f, 8.0f,
-                              total_watts / 225.0f, red_acc, bg_dark);
+                              disp_watts / 225.0f, red_acc, bg_dark);
 
-            snprintf(buf, sizeof(buf), "Economia de Energia: %.0f%%", economia);
+            snprintf(buf, sizeof(buf), "Economia de Energia: %.0f%%", disp_econ);
             gui_draw_text(ctx, tel.x + 14.0f, tel.y + 92.0f, buf, 0.50f, txt_white);
             draw_progress_bar(ctx, tel.x + 14.0f, tel.y + 116.0f, tel.w - 28.0f, 8.0f,
-                              economia / 100.0f, green_ok, bg_dark);
+                              disp_econ / 100.0f, green_ok, bg_dark);
 
-            snprintf(buf, sizeof(buf), "Visibilidade na Via: %d%%", vis_pct);
+            snprintf(buf, sizeof(buf), "Visibilidade na Via: %.0f%%", disp_vis);
             gui_draw_text(ctx, tel.x + 14.0f, tel.y + 138.0f, buf, 0.50f, txt_white);
             draw_progress_bar(ctx, tel.x + 14.0f, tel.y + 162.0f, tel.w - 28.0f, 8.0f,
-                              (float)vis_pct / 100.0f, amber_c, bg_dark);
+                              disp_vis / 100.0f, amber_c, bg_dark);
 
             snprintf(buf, sizeof(buf), "Torres em Potencia Max: %d / 4", active_towers);
             gui_draw_text(ctx, tel.x + 14.0f, tel.y + 186.0f, buf, 0.48f, txt_gray);
@@ -246,17 +279,15 @@ int main(void) {
             snprintf(buf, sizeof(buf), "Autonomia Estimada: %d horas", autonomia_h);
             gui_draw_text(ctx, tel.x + 14.0f, tel.y + 210.0f, buf, 0.48f, green_ok);
         } else {
-            /* Specifications Tab: Overview, Benefits, Constraints, School */
-            GuiRect card = { 24.0f, 78.0f, (float)w - 48.0f, (float)h - 102.0f };
-            gui_draw_rounded_rect(ctx, card, 12.0f, card_dark);
-            gui_draw_rounded_rect_outline(ctx, card, 12.0f, 1.5f, border_c);
+            GuiRect card = { 24.0f, 82.0f, (float)w - 48.0f, (float)h - 106.0f };
+            gui_draw_rounded_rect(ctx, card, 14.0f, card_dark);
+            gui_draw_rounded_rect_outline(ctx, card, 14.0f, 1.5f, border_c);
 
             float lx = card.x + 28.0f;
             float ly = card.y + 24.0f;
             gui_draw_text(ctx, lx, ly, "CYBERLUX - Especificacoes do Projeto", 0.78f, txt_white);
             gui_draw_text(ctx, lx, ly + 32.0f, "(MG) SENAI Betim CETEM Maria Madalena Nogueira", 0.52f, red_acc);
 
-            /* Left Column: Beneficios */
             GuiRect col1 = { lx, ly + 68.0f, (card.w - 76.0f) * 0.5f, card.h - 120.0f };
             gui_draw_rounded_rect(ctx, col1, 10.0f, panel_bg);
             gui_draw_text(ctx, col1.x + 18.0f, col1.y + 16.0f, "Beneficios Esperados", 0.62f, txt_white);
@@ -270,7 +301,6 @@ int main(void) {
             draw_bullet(ctx, col1.x + 18.0f, by + 170.0f,"Tecnologias eficientes e sustentaveis;", red_acc, txt_gray);
             draw_bullet(ctx, col1.x + 18.0f, by + 204.0f,"Flexibilidade em areas remotas.", red_acc, txt_gray);
 
-            /* Right Column: Restricoes */
             GuiRect col2 = { col1.x + col1.w + 20.0f, col1.y, col1.w, col1.h };
             gui_draw_rounded_rect(ctx, col2, 10.0f, panel_bg);
             gui_draw_text(ctx, col2.x + 18.0f, col2.y + 16.0f, "Restricoes (Requisitos)", 0.62f, txt_white);
@@ -284,6 +314,34 @@ int main(void) {
             draw_bullet(ctx, col2.x + 18.0f, ry + 190.0f,"Compativel com o ambiente de mineracao.", red_acc, txt_gray);
 
             gui_draw_image(ctx, logo_tex, (GuiRect){ col2.x + col2.w - 130.0f, col2.y + col2.h - 130.0f, 112.0f, 112.0f });
+        }
+
+        /* Welcome Splash Overlay (fades out smoothly while GUI renders underneath) */
+        if (welcome_timer < 1.5f) {
+            float alpha = 1.0f;
+            if (welcome_timer > 0.9f) {
+                alpha = 1.0f - (welcome_timer - 0.9f) / 0.6f;
+                if (alpha < 0.0f) alpha = 0.0f;
+            }
+            uint8_t a_bg  = (uint8_t)(235.0f * alpha);
+            uint8_t a_txt = (uint8_t)(255.0f * alpha);
+
+            gui_draw_rect(ctx, (GuiRect){ 0, 0, (float)w, (float)h }, gui_rgba(8, 9, 12, a_bg));
+            gui_draw_circle_glow(ctx, (float)w * 0.5f, (float)h * 0.44f, 240.0f,
+                                 gui_rgba(220, 24, 24, (uint8_t)(75.0f * alpha)),
+                                 gui_rgba(0, 0, 0, 0));
+
+            float cx = (float)w * 0.5f;
+            float cy = (float)h * 0.42f;
+            gui_draw_image_alpha(ctx, logo_tex, (GuiRect){ cx - 75.0f, cy - 110.0f, 150.0f, 150.0f }, alpha);
+
+            const char* w_title = "Bem-vindo ao CYBERLUX";
+            float tw = gui_measure_text_width(ctx, w_title, 0.95f);
+            gui_draw_text(ctx, cx - tw * 0.5f, cy + 56.0f, w_title, 0.95f, gui_rgba(244, 246, 250, a_txt));
+
+            const char* w_sub = "Inovacao em Cada Luz  |  SENAI Betim CETEM";
+            float sw = gui_measure_text_width(ctx, w_sub, 0.54f);
+            gui_draw_text(ctx, cx - sw * 0.5f, cy + 102.0f, w_sub, 0.54f, gui_rgba(225, 40, 40, a_txt));
         }
 
         gui_end_frame(ctx);

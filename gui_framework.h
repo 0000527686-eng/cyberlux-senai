@@ -36,6 +36,7 @@ float       gui_measure_text_width(GuiContext* ctx, const char* text, float scal
 /* Embedded / raw RGBA image rendering */
 unsigned int gui_create_texture_rgba(const uint8_t* rgba, int w, int h);
 void         gui_draw_image(GuiContext* ctx, unsigned int tex_id, GuiRect r);
+void         gui_draw_image_alpha(GuiContext* ctx, unsigned int tex_id, GuiRect r, float alpha);
 
 /* Basic Immediate-Mode Menu & Widgets */
 bool        gui_menu_button(GuiContext* ctx, const char* id, const char* label, GuiRect r, bool active);
